@@ -15,6 +15,7 @@ homepage.workspace = true
 default = ["termina", "crossterm"]
 
 [dependencies]
+base64 = "0.22"
 helix-view = { path = "../helix-view", features = ["term"] }
 helix-core = { path = "../helix-core" }
 

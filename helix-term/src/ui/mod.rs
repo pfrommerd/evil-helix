@@ -15,6 +15,7 @@ mod spinner;
 mod statusline;
 mod text;
 mod text_decorations;
+pub(crate) mod typst_preview;
 
 use crate::compositor::Compositor;
 use crate::filter_picker_entry;
@@ -592,6 +593,14 @@ pub mod completers {
                 FileMatch::Accept
             }
         })
+    }
+
+    pub fn typst_preview(_editor: &Editor, input: &str) -> Vec<Completion> {
+        let names = super::typst_preview::ACTIONS.iter().map(|&(name, _)| name);
+        fuzzy_match(input, names, false)
+            .into_iter()
+            .map(|(name, _)| ((0..), Span::raw(name)))
+            .collect()
     }
 
     pub fn language(editor: &Editor, input: &str) -> Vec<Completion> {

@@ -24,6 +24,21 @@ default-members = [
 [profile.release]
 lto = "thin"
 
+# The live preview runs vector rasterization and PNG compression on the
+# interactive path. Keep those pixel loops optimized when developing hx, too.
+[profile.dev.package.tiny-skia]
+opt-level = 2
+[profile.dev.package.tiny-skia-path]
+opt-level = 2
+[profile.dev.package.resvg]
+opt-level = 2
+[profile.dev.package.usvg]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
 [profile.opt]
 inherits = "release"
 lto = "fat"

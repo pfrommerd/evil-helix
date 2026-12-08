@@ -3001,7 +3001,59 @@ const WRITE_NO_CODE_ACTIONS_FLAG: Flag = Flag {
     ..Flag::DEFAULT
 };
 
+fn typst_preview(
+    cx: &mut compositor::Context,
+    args: Args,
+    event: PromptEvent,
+) -> anyhow::Result<()> {
+    if event != PromptEvent::Validate {
+        return Ok(());
+    }
+    use ui::typst_preview::Navigation;
+    let action: Option<Navigation> = args.first().map(str::parse).transpose()?;
+    let id = doc!(cx.editor).id();
+    cx.jobs.callback(async move {
+        Ok(job::Callback::EditorCompositor(Box::new(
+            move |editor, compositor| {
+                let Some(view) = compositor.find::<ui::EditorView>() else {
+                    return;
+                };
+                if let Some(preview) = &mut view.preview {
+                    match action {
+                        Some(action) => preview.navigate(action),
+                        None => view.preview = None,
+                    }
+                } else if !matches!(action, None | Some(Navigation::Layout(_))) {
+                    editor.set_error("No Typst preview is open");
+                } else if editor
+                    .document(id)
+                    .is_some_and(|doc| doc.language_name() == Some("typst"))
+                {
+                    editor.launch_language_servers(id);
+                    let mut preview =
+                        ui::typst_preview::Preview::new(id, editor.config().typst_preview.layout);
+                    if let Some(action) = action {
+                        preview.navigate(action);
+                    }
+                    view.preview = Some(preview);
+                } else {
+                    editor.set_error("Open a Typst buffer to preview it");
+                }
+            },
+        )))
+    });
+    Ok(())
+}
+
 pub const TYPABLE_COMMAND_LIST: &[TypableCommand] = &[
+    TypableCommand {
+        name: "typst-preview",
+        aliases: &[],
+        doc: "Toggle the live Typst preview, select a layout (fit-width, fit-page, reading), zoom, scroll, or change pages.",
+        fun: typst_preview,
+        completer: CommandCompleter::positional(&[completers::typst_preview]),
+        signature: Signature { positionals: (0, Some(1)), ..Signature::DEFAULT },
+    },
     TypableCommand {
         name: "exit",
         aliases: &["x", "xit"],

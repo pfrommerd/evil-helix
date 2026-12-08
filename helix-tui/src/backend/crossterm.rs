@@ -158,6 +158,18 @@ impl<W> Backend for CrosstermBackend<W>
 where
     W: Write,
 {
+    fn probe_graphics(&mut self) -> io::Result<Option<bool>> {
+        // The Windows console event API does not deliver VT position reports.
+        Ok(Some(matches!(
+            term_program().as_deref(),
+            Some("WezTerm" | "ghostty" | "xterm-kitty")
+        )))
+    }
+
+    fn draw_image(&mut self, image: Option<&super::ImagePlacement>) -> io::Result<()> {
+        super::kitty::write_image(&mut self.buffer, image)
+    }
+
     fn claim(&mut self) -> io::Result<()> {
         terminal::enable_raw_mode()?;
         execute!(

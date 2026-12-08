@@ -8,6 +8,7 @@
 - [`[editor.file-picker]` Section](#editorfile-picker-section)
 - [`[editor.file-explorer]` Section](#editorfile-explorer-section)
 - [`[editor.file-tree]` Section](#editorfile-tree-section)
+- [`[editor.typst-preview]` Section](#editortypst-preview-section)
 - [`[editor.file-watcher]` Section](#editorfile-watcher-section)
 - [`[editor.buffer-picker]` Section](#editorbuffer-picker-section)
 - [`[editor.auto-pairs]` Section](#editorauto-pairs-section)
@@ -305,6 +306,54 @@ other modes:
 w = "no_op"
 m = "file_tree_mark"
 ```
+
+### `[editor.typst-preview]` Section
+
+Open a `.typ` or `.typst` file and run `:typst-preview` to preview it beside
+the editor. Run the command again to close the pane. Install `tinymist` 0.14
+or newer on `PATH`; it is the built-in language server for Typst and is
+started automatically when language servers are enabled for the workspace.
+The preview requires a terminal that supports the Kitty graphics protocol.
+Choose a layout when opening the pane or while it is open:
+
+| Command | Layout |
+| --- | --- |
+| `:typst-preview reading` | Default. Reflow to the pane width with narrow margins. Pages grow with the text until a page break. Explicit Typst page settings take precedence. |
+| `:typst-preview fit-width` | Fit each original page's width to the pane. |
+| `:typst-preview fit-page` | Scale each original page to fit the pane. |
+
+All layouts scroll continuously from the top of the first page to the bottom
+of the last, with no extra scroll space at either end. A separator marks each page boundary; parts
+of adjacent pages can be visible together. In reading mode the preview
+centers on the source cursor when Tinymist can map it to rendered content,
+stopping at the document edges.
+Scroll to browse independently; moving the cursor resumes following.
+Hover over a word or graphic to highlight it, then click to jump to its
+source, including in an imported file.
+
+**Ctrl+wheel** in reading mode changes the typesetting width: zooming in
+wraps fewer words per line, while the result always fits the pane. In the
+other layouts it magnifies the original page around the pointer.
+The wheel scrolls vertically; **Shift+wheel** pans horizontally when zoomed.
+If the terminal intercepts these shortcuts, use `:typst-preview zoom-in` or
+`zoom-out`, or `:typst-preview up`, `down`, `left`, or `right`. Use `next` and
+`prev` to jump a page. Selecting a layout resets zoom and pan.
+
+The pane stays pinned to the file it was opened for. Tinymist exports SVGs
+in memory using its project settings and sees unsaved edits to included
+buffers attached to the same server. If compilation fails, the pane keeps
+the last good page and displays the error.
+
+```toml
+[editor.typst-preview]
+colors = "document"
+layout = "reading" # or "fit-width", "fit-page"
+```
+
+`"document"` preserves Typst's page and text colors. Set `colors = "terminal"`
+for a transparent default page and the terminal's default foreground (falling
+back to the editor theme if the terminal doesn't report it). Explicit Typst
+page and text fills still take precedence, and illustrations retain their colors.
 
 ### `[editor.file-watcher]` Section
 

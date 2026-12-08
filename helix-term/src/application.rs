@@ -69,6 +69,14 @@ type TerminalEvent = crossterm::event::Event;
 
 type Terminal = tui::terminal::Terminal<TerminalBackend>;
 
+#[derive(Default)]
+enum GraphicsSupport {
+    #[default]
+    Unknown,
+    Probing(std::time::Instant),
+    Known(bool),
+}
+
 pub struct Application {
     compositor: Compositor,
     terminal: Terminal,
@@ -84,6 +92,8 @@ pub struct Application {
     deferred_file_rescan: bool,
 
     theme_mode: Option<theme::Mode>,
+    graphics: GraphicsSupport,
+    preview_background: bool,
 }
 
 #[cfg(feature = "integration")]
@@ -280,12 +290,84 @@ impl Application {
             deferred_file_events: HashSet::new(),
             deferred_file_rescan: false,
             theme_mode,
+            graphics: GraphicsSupport::Unknown,
+            preview_background: false,
         };
 
         Ok(app)
     }
 
+    fn prepare_preview(&mut self) {
+        let Some(view) = self.compositor.find::<ui::EditorView>() else {
+            return;
+        };
+        if view
+            .preview
+            .as_ref()
+            .is_some_and(|p| self.editor.document(p.doc).is_none())
+        {
+            view.preview = None;
+        }
+        if view.preview.is_some() {
+            match self.graphics {
+                GraphicsSupport::Unknown => {
+                    self.graphics = match self.terminal.backend_mut().probe_graphics() {
+                        Ok(None) => {
+                            let delay = std::time::Duration::from_secs(1);
+                            tokio::spawn(async move {
+                                tokio::time::sleep(delay).await;
+                                helix_event::request_redraw();
+                            });
+                            GraphicsSupport::Probing(std::time::Instant::now() + delay)
+                        }
+                        result => GraphicsSupport::Known(result.ok().flatten().unwrap_or(false)),
+                    };
+                }
+                GraphicsSupport::Probing(deadline) if std::time::Instant::now() >= deadline => {
+                    self.graphics = GraphicsSupport::Known(false);
+                }
+                _ => (),
+            }
+            match self.graphics {
+                GraphicsSupport::Known(true) => {
+                    let backend = self.terminal.backend();
+                    view.preview_metrics = Some(ui::typst_preview::TerminalMetrics {
+                        cell: backend.cell_pixels(),
+                        foreground: backend.default_foreground(),
+                    });
+                }
+                GraphicsSupport::Known(false) => {
+                    self.editor
+                        .set_error("Typst preview requires a terminal with Kitty graphics support");
+                    view.preview = None;
+                }
+                _ => (),
+            }
+        }
+        let terminal_bg = view.preview.is_some()
+            && view.preview_metrics.is_some()
+            && self.editor.config().typst_preview.colors
+                == helix_view::editor::PreviewColors::Terminal;
+        if terminal_bg != self.preview_background {
+            self.preview_background = terminal_bg;
+            self.update_terminal_background();
+        }
+    }
+
+    fn update_terminal_background(&mut self) {
+        let bg = self
+            .editor
+            .theme
+            .try_get_exact("ui.background")
+            .and_then(|s| s.bg);
+        let _ = self
+            .terminal
+            .backend_mut()
+            .set_background_color(if self.preview_background { None } else { bg });
+    }
+
     async fn render(&mut self) {
+        self.prepare_preview();
         if self.compositor.full_redraw {
             self.terminal.clear().expect("Cannot clear the terminal");
             self.compositor.full_redraw = false;
@@ -310,12 +392,16 @@ impl Application {
         let surface = self.terminal.current_buffer_mut();
 
         self.compositor.render(area, surface, &mut cx);
+        let image = self
+            .compositor
+            .find::<ui::EditorView>()
+            .and_then(|view| view.preview.as_ref()?.placement.clone());
         let (pos, kind) = self.compositor.cursor(area, &self.editor);
         // reset cursor cache
         self.editor.cursor_cache.reset();
 
         let pos = pos.map(|pos| (pos.col as u16, pos.row as u16));
-        self.terminal.draw(pos, kind).unwrap();
+        self.terminal.draw_with_image(pos, kind, image).unwrap();
     }
 
     pub async fn event_loop<S>(&mut self, input_stream: &mut S)
@@ -580,12 +666,7 @@ impl Application {
                 self.config.store(Arc::new(app_config));
             }
             ConfigEvent::ThemeChanged => {
-                let _ = self.terminal.backend_mut().set_background_color(
-                    self.editor
-                        .theme
-                        .try_get_exact("ui.background")
-                        .and_then(|style| style.bg),
-                );
+                self.update_terminal_background();
                 return;
             }
         }
@@ -921,6 +1002,17 @@ impl Application {
         // Handle key events
         let should_redraw = match event.unwrap() {
             #[cfg(not(windows))]
+            termina::Event::Csi(csi::Csi::Cursor(csi::Cursor::ActivePositionReport {
+                line,
+                col,
+            })) if matches!(self.graphics, GraphicsSupport::Probing(_)) => {
+                // Some emulators finish on the last occupied row, others
+                // on the row immediately after it. Both advance one column.
+                self.graphics =
+                    GraphicsSupport::Known(matches!(line.get(), 2 | 3) && col.get() == 2);
+                true
+            }
+            #[cfg(not(windows))]
             termina::Event::WindowResized(termina::WindowSize { rows, cols, .. }) => {
                 self.terminal
                     .resize(Rect::new(0, 0, cols, rows))
@@ -941,6 +1033,8 @@ impl Application {
             }) => false,
             #[cfg(not(windows))]
             termina::Event::Csi(csi::Csi::Mode(csi::Mode::ReportTheme(mode))) => {
+                #[cfg(not(feature = "integration"))]
+                let _ = self.terminal.backend_mut().query_foreground();
                 let config = self.config.load();
                 let mode = mode.into();
                 let mode_changed = self.theme_mode.as_ref().is_none_or(|m| m != &mode);
@@ -956,6 +1050,16 @@ impl Application {
                 } else {
                     false
                 }
+            }
+            #[cfg(all(not(windows), not(feature = "integration")))]
+            termina::Event::Osc(termina::escape::osc::Osc::ChangeDynamicColors(
+                termina::escape::osc::DynamicColorNumber::TextForegroundColor,
+                colors,
+            )) => {
+                if let Some(termina::escape::osc::ColorOrQuery::Color(color)) = colors.first() {
+                    self.terminal.backend_mut().update_foreground(*color);
+                }
+                self.preview_background
             }
             #[cfg(windows)]
             TerminalEvent::Resize(width, height) => {

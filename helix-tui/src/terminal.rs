@@ -74,6 +74,7 @@ where
     /// Set to request a full clear. The erase is deferred to the next `flush` so it is emitted
     /// inside the same synchronized-output frame as the repaint to avoid painting blank frames
     force_clear: bool,
+    image: Option<crate::backend::ImagePlacement>,
 }
 
 /// Default terminal size: 80 columns, 24 lines
@@ -115,6 +116,7 @@ where
             cursor_kind: CursorKind::Block,
             viewport: options.viewport,
             force_clear: false,
+            image: None,
         })
     }
 
@@ -127,6 +129,9 @@ where
     }
 
     pub fn restore(&mut self) -> io::Result<()> {
+        if self.image.take().is_some() {
+            self.backend.draw_image(None)?;
+        }
         self.backend.restore()
     }
 
@@ -188,6 +193,15 @@ where
         cursor_position: Option<(u16, u16)>,
         cursor_kind: CursorKind,
     ) -> io::Result<()> {
+        self.draw_with_image(cursor_position, cursor_kind, None)
+    }
+
+    pub fn draw_with_image(
+        &mut self,
+        cursor_position: Option<(u16, u16)>,
+        cursor_kind: CursorKind,
+        image: Option<crate::backend::ImagePlacement>,
+    ) -> io::Result<()> {
         // // Autoresize - otherwise we get glitches if shrinking or potential desync between widgets
         // // and the terminal (if growing), which may OOB.
         // self.autoresize()?;
@@ -203,7 +217,12 @@ where
         self.backend.start_sync()?;
 
         // Draw to stdout
+        let cleared = self.force_clear;
         self.flush()?;
+        if self.image != image || (cleared && image.is_some()) {
+            self.backend.draw_image(image.as_ref())?;
+            self.image = image;
+        }
 
         if let Some((x, y)) = cursor_position {
             self.set_cursor(x, y)?;

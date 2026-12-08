@@ -60,6 +60,7 @@ pub struct Client {
     server_tx: UnboundedSender<Payload>,
     request_counter: AtomicU64,
     pub(crate) capabilities: OnceCell<lsp::ServerCapabilities>,
+    pub(crate) server_info: OnceLock<lsp::ServerInfo>,
     pub(crate) file_operation_interest: OnceLock<FileOperationsInterest>,
     config: Option<Value>,
     root_path: std::path::PathBuf,
@@ -260,6 +261,7 @@ impl Client {
             server_tx,
             request_counter: AtomicU64::new(0),
             capabilities: OnceCell::new(),
+            server_info: OnceLock::new(),
             file_operation_interest: OnceLock::new(),
             config,
             req_timeout,
@@ -299,6 +301,10 @@ impl Client {
 
     pub fn is_initialized(&self) -> bool {
         self.capabilities.get().is_some()
+    }
+
+    pub fn server_info(&self) -> Option<&lsp::ServerInfo> {
+        self.server_info.get()
     }
 
     pub fn capabilities(&self) -> &lsp::ServerCapabilities {

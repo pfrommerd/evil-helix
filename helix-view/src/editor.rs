@@ -266,6 +266,30 @@ impl Default for FileExplorerConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PreviewColors {
+    #[default]
+    Document,
+    Terminal,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PreviewLayout {
+    FitPage,
+    FitWidth,
+    #[default]
+    Reading,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct TypstPreviewConfig {
+    pub colors: PreviewColors,
+    pub layout: PreviewLayout,
+}
+
 /// Configuration for the persistent file-tree panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
@@ -459,6 +483,7 @@ pub struct Config {
     pub file_picker: FilePickerConfig,
     pub file_explorer: FileExplorerConfig,
     pub file_tree: FileTreeConfig,
+    pub typst_preview: TypstPreviewConfig,
     pub file_watcher: FileWatcherConfig,
     /// Configuration of the statusline elements
     pub statusline: StatusLineConfig,
@@ -1357,6 +1382,7 @@ impl Default for Config {
             file_picker: FilePickerConfig::default(),
             file_explorer: FileExplorerConfig::default(),
             file_tree: FileTreeConfig::default(),
+            typst_preview: TypstPreviewConfig::default(),
             file_watcher: FileWatcherConfig::default(),
             statusline: StatusLineConfig::default(),
             cursor_shape: CursorShapeConfig::default(),

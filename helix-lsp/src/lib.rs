@@ -948,9 +948,12 @@ fn start_client(
         let value = _client
             .capabilities
             .get_or_try_init(|| {
-                _client
-                    .initialize(enable_snippets)
-                    .map_ok(|response| response.capabilities)
+                _client.initialize(enable_snippets).map_ok(|response| {
+                    if let Some(info) = response.server_info {
+                        let _ = _client.server_info.set(info);
+                    }
+                    response.capabilities
+                })
             })
             .await;
 

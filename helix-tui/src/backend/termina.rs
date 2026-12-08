@@ -84,6 +84,7 @@ pub struct TerminaBackend {
     /// The terminal emulator's background color. This is queried when claiming the terminal so
     /// that custom colors set outside of Helix with OSC11 are restored when Helix exits.
     original_background_color: Option<RgbColor>,
+    foreground: Option<RgbColor>,
 }
 
 impl TerminaBackend {
@@ -99,6 +100,7 @@ impl TerminaBackend {
 
         let mut capabilities = Capabilities::default();
         let mut original_background_color = None;
+        let mut foreground = None;
         let start = Instant::now();
 
         // HACK: emitting OSC11 / OSC111 seems to break SGR and cause flickering in tmux.
@@ -120,7 +122,7 @@ impl TerminaBackend {
         // If we only receive the device attributes then we know it is not.
         write!(
             terminal,
-            "{}{}{}{}{}{}{}{}",
+            "{}{}{}{}{}{}{}{}{}",
             // Synchronized output
             Csi::Mode(csi::Mode::QueryDecPrivateMode(csi::DecPrivateMode::Code(
                 csi::DecPrivateModeCode::SynchronizedOutput
@@ -133,6 +135,10 @@ impl TerminaBackend {
             Csi::Sgr(csi::Sgr::UnderlineColor(TEST_COLOR.into())),
             Dcs::Request(dcs::DcsRequest::GraphicRendition),
             Csi::Sgr(csi::Sgr::Reset),
+            Osc::ChangeDynamicColors(
+                osc::DynamicColorNumber::TextForegroundColor,
+                vec![osc::ColorOrQuery::Query]
+            ),
             Osc::ChangeDynamicColors(
                 osc::DynamicColorNumber::TextBackgroundColor,
                 vec![osc::ColorOrQuery::Query]
@@ -171,6 +177,14 @@ impl TerminaBackend {
                     )) => {
                         if let Some(osc::ColorOrQuery::Color(color)) = colors.first() {
                             original_background_color = Some(*color);
+                        }
+                    }
+                    Event::Osc(Osc::ChangeDynamicColors(
+                        osc::DynamicColorNumber::TextForegroundColor,
+                        colors,
+                    )) => {
+                        if let Some(osc::ColorOrQuery::Color(color)) = colors.first() {
+                            foreground = Some(*color);
                         }
                     }
                     Event::Dcs(dcs::Dcs::Response {
@@ -258,11 +272,28 @@ impl TerminaBackend {
             is_synchronized_output_set: false,
             background_color: None,
             original_background_color,
+            foreground,
         })
     }
 
     pub fn terminal(&self) -> &PlatformTerminal {
         &self.terminal
+    }
+
+    pub fn query_foreground(&mut self) -> io::Result<()> {
+        write!(
+            self.terminal,
+            "{}",
+            Osc::ChangeDynamicColors(
+                osc::DynamicColorNumber::TextForegroundColor,
+                vec![osc::ColorOrQuery::Query],
+            )
+        )?;
+        self.terminal.flush()
+    }
+
+    pub fn update_foreground(&mut self, color: RgbColor) {
+        self.foreground = Some(color);
     }
 
     fn enable_mouse_capture(&mut self) -> io::Result<()> {
@@ -411,6 +442,43 @@ impl TerminaBackend {
 }
 
 impl Backend for TerminaBackend {
+    fn probe_graphics(&mut self) -> io::Result<Option<bool>> {
+        // Termina decodes CPR but not APC replies. Place one invisible pixel at
+        // row 2, column 1: a graphics terminal advances one column, while a
+        // terminal ignoring APC stays at (2, 1). Quiet mode avoids APC input.
+        self.terminal.write_all(
+            concat!(
+                "\x1b7\x1b[2;1H",
+                "\x1b_Ga=T,f=32,s=1,v=1,c=1,r=1,i=4741201,q=2;AAAAAA==\x1b\\",
+                "\x1b[6n",
+                "\x1b_Ga=d,d=I,i=4741201,q=2\x1b\\\x1b8",
+            )
+            .as_bytes(),
+        )?;
+        self.terminal.flush()?;
+        Ok(None)
+    }
+
+    fn default_foreground(&self) -> Option<[u8; 3]> {
+        self.foreground.map(|c| [c.red, c.green, c.blue])
+    }
+
+    fn cell_pixels(&self) -> (u16, u16) {
+        self.terminal
+            .get_dimensions()
+            .ok()
+            .and_then(|size| {
+                let w = size.pixel_width?.checked_div(size.cols)?;
+                let h = size.pixel_height?.checked_div(size.rows)?;
+                (w > 0 && h > 0).then_some((w, h))
+            })
+            .unwrap_or((8, 16))
+    }
+
+    fn draw_image(&mut self, image: Option<&super::ImagePlacement>) -> io::Result<()> {
+        super::kitty::write_image(&mut self.terminal, image)
+    }
+
     fn claim(&mut self) -> io::Result<()> {
         self.terminal.enter_raw_mode()?;
 

@@ -1,5 +1,6 @@
 | Name | Description |
 | --- | --- |
+| `:typst-preview` | Toggle the live Typst preview, select a layout (fit-width, fit-page, reading), zoom, scroll, or change pages. |
 | `:exit`, `:x`, `:xit` | Write changes to disk if the buffer is modified and then quit. Accepts an optional path (:exit some/path.txt). |
 | `:exit!`, `:x!`, `:xit!` | Force write changes to disk, creating necessary subdirectories, if the buffer is modified and then quit. Accepts an optional path (:exit! some/path.txt). |
 | `:quit`, `:q` | Close the current view. |

@@ -46,6 +46,8 @@ pub struct EditorView {
     /// Tracks if the terminal window is focused by reaction to terminal focus events
     terminal_focused: bool,
     file_tree: FileTree,
+    pub(crate) preview: Option<super::typst_preview::Preview>,
+    pub(crate) preview_metrics: Option<super::typst_preview::TerminalMetrics>,
     context_menu_started_at: Option<Instant>,
 }
 
@@ -71,6 +73,8 @@ impl EditorView {
             spinners: ProgressSpinners::default(),
             terminal_focused: true,
             file_tree: FileTree::new(editor),
+            preview: None,
+            preview_metrics: None,
             context_menu_started_at: None,
         }
     }
@@ -1315,6 +1319,16 @@ impl EditorView {
             ..
         } = *event;
 
+        if let Some(preview) = &mut self.preview {
+            if (preview.area.left()..preview.area.right()).contains(&column)
+                && (preview.area.top()..preview.area.bottom()).contains(&row)
+            {
+                preview.mouse(event);
+                return EventResult::Consumed(None);
+            }
+            preview.leave();
+        }
+
         let pos_and_view = |editor: &Editor, row, column, ignore_virtual_text| {
             editor.tree.views().find_map(|(view, _focus)| {
                 view.pos_at_screen_coords(
@@ -1745,6 +1759,12 @@ impl Component for EditorView {
             editor_area = editor_area.clip_top(1);
         }
         let (editor_area, file_tree_area) = self.file_tree.layout(editor_area);
+        let editor_area = match (&mut self.preview, self.preview_metrics) {
+            (Some(preview), Some(metrics)) => {
+                preview.layout(editor_area, surface, cx.editor, metrics)
+            }
+            _ => editor_area,
+        };
 
         // if the terminal size suddenly changed, we need to trigger a resize
         cx.editor.resize(editor_area);

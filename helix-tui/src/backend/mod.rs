@@ -21,9 +21,24 @@ pub use self::crossterm::CrosstermBackend;
 
 mod test;
 pub use self::test::TestBackend;
+mod kitty;
+pub use kitty::ImagePlacement;
 
 /// Representation of a terminal backend.
 pub trait Backend {
+    /// `None` means a cursor-position report will answer the probe asynchronously.
+    fn probe_graphics(&mut self) -> io::Result<Option<bool>> {
+        Ok(Some(false))
+    }
+    fn cell_pixels(&self) -> (u16, u16) {
+        (8, 16)
+    }
+    fn default_foreground(&self) -> Option<[u8; 3]> {
+        None
+    }
+    fn draw_image(&mut self, _image: Option<&ImagePlacement>) -> io::Result<()> {
+        Ok(())
+    }
     /// Claims the terminal for TUI use.
     fn claim(&mut self) -> Result<(), io::Error>;
     /// Update terminal configuration.
